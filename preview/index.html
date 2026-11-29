@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SweetUI — TryHub preview</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;font-family:Roboto,Arial,sans-serif}body{background:radial-gradient(ellipse at 12% 10%,#26322d,transparent 45%),radial-gradient(ellipse at 85% 90%,#2b2835,transparent 50%),#111513}body:before{content:"";position:fixed;inset:0;opacity:.2;background-image:linear-gradient(#fff1 1px,transparent 1px),linear-gradient(90deg,#fff1 1px,transparent 1px);background-size:64px 64px;transform:perspective(700px) rotateX(20deg) scale(1.3);filter:blur(3px)}#stage{position:fixed;inset:0}.object{position:absolute;box-sizing:border-box;border:0;margin:0;padding:0;min-width:0;min-height:0;outline:none}.object.text{display:flex;align-items:center;white-space:pre;overflow:hidden;text-overflow:ellipsis}.object button,.object input{font-family:inherit}.object:focus-visible{outline:1px solid #eee;outline-offset:-2px}button.object{cursor:pointer;display:flex;align-items:center;justify-content:center}button.object:hover{filter:brightness(1.12)}button.object:disabled{cursor:default;filter:none}input.object{padding:0 12px;outline:none}input.object:focus{box-shadow:inset 0 0 0 1px #aaa8}input.object::placeholder{color:#6a6a6a}.scroll{scrollbar-width:thin;scrollbar-color:#777 #101010}.scroll::-webkit-scrollbar{width:3px}.scroll::-webkit-scrollbar-thumb{background:#888;border-radius:3px}#notice{position:fixed;bottom:9px;left:50%;transform:translateX(-50%);color:#828a85;font-size:10px;letter-spacing:.03em;white-space:nowrap;pointer-events:none}#reset{position:fixed;top:8px;right:10px;border:1px solid #5557;background:#1118;color:#b1b8b2;border-radius:7px;padding:5px 10px;font:11px Arial;cursor:pointer}#error{display:none;position:fixed;inset:30px;z-index:9000;background:#211;padding:20px;white-space:pre-wrap;color:#fcc;overflow:auto}#status{position:fixed;top:10px;left:12px;color:#88918c;font-size:10px;pointer-events:none}
+</style><body><div id="stage"></div><div id="notice">SweetUI layout preview · actual Lua GUI in a headless test runtime · not the Roblox renderer</div><button id="reset">Reset preview</button><span id="status">Starting preview…</span><pre id="error"></pre>
+<script>
+let actions=[],current,queue=Promise.resolve(),rebuilding=false;
+const stage=document.querySelector('#stage'),status=document.querySelector('#status'),error=document.querySelector('#error');
+const rgba=(c,a=1)=>c?`rgba(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)},${a})`:'transparent';
+const dim=d=>d?`calc(${d.scale*100}% + ${d.offset}px)`:'0px';
+function render(node){
+ const children=Array.isArray(node.children)?node.children:[];const p=node.props,k=p.ClassName;if(k.startsWith('UI')||k==='BlurEffect')return null;
+ if(k==='ImageLabel')return null; // Roblox asset URIs are left to Roblox; initials remain visible.
+ const box=k==='TextBox',button=k==='TextButton'||k==='ImageButton';
+ const el=document.createElement(box?'input':button?'button':'div');el.className='object';el.dataset.node=node.id;el.dataset.name=p.Name;el.id='node-'+node.id;
+ if(p.Visible===false)el.style.display='none';
+ if(p.Size){el.style.width=dim(p.Size.x);el.style.height=dim(p.Size.y)}
+ if(p.Position){el.style.left=dim(p.Position.x);el.style.top=dim(p.Position.y)}
+ const anchor=p.AnchorPoint||{x:0,y:0};let transform=`translate(${-anchor.x*100}%,${-anchor.y*100}%)`;
+ if(p.Rotation)transform+=` rotate(${p.Rotation}deg)`;
+ let scale=1;for(const child of children)if(child.props.ClassName==='UIScale')scale=child.props.Scale||1;
+ if(scale!==1)transform+=` scale(${scale})`;el.style.transform=transform;el.style.transformOrigin='center';
+ el.style.zIndex=p.ZIndex||0;el.style.backgroundColor=rgba(p.BackgroundColor3,1-(p.BackgroundTransparency||0));
+ el.style.color=rgba(p.TextColor3,1-(p.TextTransparency||0));el.style.fontSize=(p.TextSize||14)+'px';
+ const weight=String(p.FontFace||'');el.style.fontWeight=weight.includes('Bold')?'700':weight.includes('Medium')?'500':'400';
+ if(p.Name==='Window'||p.Name==='Sidebar')el.style.backdropFilter='blur(16px)';
+ for(const child of children){const c=child.props;
+  if(c.ClassName==='UICorner')el.style.borderRadius=c.CornerRadius?.scale?`${c.CornerRadius.scale*100}%`:(c.CornerRadius?.offset||0)+'px';
+  if(c.ClassName==='UIStroke')el.style.boxShadow=`inset 0 0 0 ${c.Thickness||1}px ${rgba(c.Color,1-(c.Transparency||0))}`;
+  if(c.ClassName==='UISizeConstraint'&&c.MaxSize){el.style.maxWidth=c.MaxSize.x+'px';el.style.maxHeight=c.MaxSize.y+'px'}
+  if(c.ClassName==='UIGradient'){
+   const stops=Array.isArray(c.Transparency)?c.Transparency:[];const colors=Array.isArray(c.Color)?c.Color:[];
+   if(colors.length)el.style.backgroundImage=`linear-gradient(${(c.Rotation||0)+90}deg,${colors.map(s=>`${rgba(s.value)} ${s.time*100}%`).join(',')})`;
+   else if(stops.length)el.style.backgroundImage=`linear-gradient(${(c.Rotation||0)+90}deg,${stops.map(s=>`${rgba(p.BackgroundColor3,1-s.value)} ${s.time*100}%`).join(',')})`;
+  }
+ }
+ if(k==='ScreenGui'){el.style.inset='0';el.style.width='100%';el.style.height='100%';el.style.background='transparent';}
+ if(k==='TextLabel'){el.classList.add('text');el.textContent=p.Text||'';el.style.pointerEvents='none';el.style.justifyContent=p.TextXAlignment==='Center'?'center':p.TextXAlignment==='Right'?'flex-end':'flex-start';el.style.alignItems=p.TextYAlignment==='Top'?'flex-start':'center';el.style.whiteSpace=p.TextWrapped?'pre-wrap':'pre';el.style.lineHeight='1.3';}
+ if(button){el.setAttribute('aria-label',p.Text||p.Name);if(p.Text)el.append(document.createTextNode(p.Text));el.disabled=p.Interactable===false;el.tabIndex=p.Selectable===false?-1:0;el.onclick=event=>{event.stopPropagation();if(node.events.Activated)act({type:'click',id:node.id})};}
+ if(p.Name==='Slider'&&node.events.InputBegan){el.onpointerdown=event=>{event.stopPropagation();const r=el.getBoundingClientRect();act({type:'slider',id:node.id,value:(event.clientX-r.left)/r.width})};}
+ if(box){el.value=p.Text||'';el.placeholder=p.PlaceholderText||'';el.setAttribute('aria-label',p.PlaceholderText||p.Name);el.readOnly=p.TextEditable===false;el.oninput=()=>act({type:'text',id:node.id,value:el.value,commit:false});el.onchange=()=>{if(node.events.FocusLost)act({type:'text',id:node.id,value:el.value,commit:true})};}
+ let container=el;
+ if(k==='ScrollingFrame'){
+  el.classList.add('scroll');el.style.overflowX='hidden';el.style.overflowY=p.ScrollingEnabled===false?'hidden':'auto';
+  container=document.createElement('div');container.style.position='relative';container.style.width='100%';container.style.height=p.CanvasSize?.y?.offset?`${p.CanvasSize.y.offset}px`:'100%';el.append(container);
+  if(node.events.CanvasPosition){let timer;el.onscroll=()=>{if(rebuilding)return;clearTimeout(timer);timer=setTimeout(()=>act({type:'scroll',id:node.id,value:el.scrollTop}),110)};}
+ }else if(p.Name==='Window'||p.Name.startsWith('Control_'))el.style.overflow='hidden';
+ for(const child of children){const rendered=render(child);if(rendered)container.append(rendered)}
+ if(k==='ScrollingFrame')requestAnimationFrame(()=>{el.scrollTop=p.CanvasPosition?.y||0});
+ return el;
+}
+async function load(){
+ status.textContent='Updating…';
+ const response=await fetch('/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({width:innerWidth,height:innerHeight,actions})});
+ const result=await response.json();if(!response.ok)throw new Error(result.error);
+ const active=document.activeElement;const focus=active?.dataset.node;const start=active?.selectionStart;
+ rebuilding=true;current=result;stage.replaceChildren(render(result.tree));
+ if(focus){const next=document.querySelector(`[data-node="${focus}"]`);if(next&&next.tagName==='INPUT'){next.focus();if(start!==null)next.setSelectionRange(start,start)}}
+ status.textContent='';error.style.display='none';requestAnimationFrame(()=>requestAnimationFrame(()=>rebuilding=false));
+}
+function act(action){actions.push(action);queue=queue.then(load).catch(e=>{error.textContent=e.message;error.style.display='block';status.textContent='Preview error'});return queue;}
+document.querySelector('#reset').onclick=()=>{actions=[];queue=queue.then(load)};
+addEventListener('keydown',event=>{
+ if(['INPUT','TEXTAREA'].includes(event.target.tagName))return;
+ const map={ControlRight:'RightControl',Escape:'Escape',Enter:'Return',Backspace:'Backspace',Delete:'Delete',Space:'Space',ArrowLeft:'Left',ArrowRight:'Right'};
+ const key=map[event.code]||(event.code.startsWith('Key')?event.code.slice(3):event.code.match(/^F\d+$/)?event.code:null);
+ if(key&&(key==='RightControl'||current?.capture||key==='Escape'||key==='Return')){event.preventDefault();act({type:'key',key})}
+});
+let resizeTimer;addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{queue=queue.then(load)},180)});
+queue=load().catch(e=>{error.textContent=e.message;error.style.display='block'});
+</script></body></html>
