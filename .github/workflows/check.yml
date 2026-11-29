@@ -1,0 +1,23 @@
+name: Validate library
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Lune 0.10.5
+        shell: bash
+        run: |
+          curl --fail --location --silent --show-error https://github.com/lune-org/lune/releases/download/v0.10.5/lune-0.10.5-linux-x86_64.zip --output /tmp/lune.zip
+          echo '1fb5dee6a1afa1d300092805c6e660fe06144d29dd68c45cf6956f040667f791  /tmp/lune.zip' | sha256sum --check
+          unzip /tmp/lune.zip -d /tmp/monody-lune
+          chmod +x /tmp/monody-lune/lune
+          echo '/tmp/monody-lune' >> "$GITHUB_PATH"
+      - name: Build, compile, and test
+        run: python3 scripts/check.py
+      - name: Require an up-to-date distribution
+        run: git diff --exit-code -- dist/SweetUI.lua dist/HubDemo.lua
